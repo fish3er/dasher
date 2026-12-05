@@ -1,9 +1,8 @@
 """AI Dasher: pisanie drzewem tokenów (sterowanie jak w Dasherze) i paskami dwell.
 
-Od góry: tekst z polem czułości myszy, pasek podpowiedzi (beam na 3 tokeny, pod każdą P modelu),
-pasmo z drzewem tokenów, pasek liter.
+Od góry: tekst z polem czułości myszy, pasek podpowiedzi (beam na 3 tokeny), pasmo z drzewem
+tokenów, pasek liter.
 Tu jest tylko rysowanie i spinanie; logika siedzi w modułach bez tkintera.
-Po zamknięciu okna na stdout trafiają metryki sesji (WPM, KSS i inne, zob. metrics.py).
 
     python3 main.py                  # model z katalogu models/ obok main.py
     python3 main.py --gguf plik.gguf
@@ -23,7 +22,6 @@ from pathlib import Path
 from bars import LETTERS, BarItem, item_at, item_span, letter_items, word_items
 from beam_search import N_SUGGESTIONS, BeamSearch
 from dwell import DwellTracker
-from metrics import TREE, WORDS, SessionMetrics
 from segments import (
     SOURCE_LETTER,
     SOURCE_TOKEN,
@@ -60,7 +58,6 @@ WORD_BAR_H = LETTER_BAR_H = 70
 WORD_DWELL_MS = 700.0
 LETTER_DWELL_MS = 1050.0  # litery wolniej: mniej przypadkowych liter
 HOVER_SCALE = 1.2         # powiększenie elementu paska pod kursorem
-NOTE_SCALE = 0.7          # podpis pod etykietą (P podpowiedzi) względem jej czcionki
 CROSS_X = 0.2             # celownik jako ułamek szerokości pasma (klasyczny Dasher)
 VIGNETTE = 0.6            # siła winiety przy pełnej prędkości
 GRID_SPACING = 80         # stała siatka odniesienia [px]
@@ -290,16 +287,9 @@ class BarView:
 
     def _label(self, item: BarItem, cx: float, cy: float, max_w: float, px: int, tag: str) -> None:
         """Etykieta wyśrodkowana w slocie: przygaszony wpisany początek słowa + dokończenie;
-        za długa jest skracana z „…”. Z podpisem (`note`) para etykieta + podpis jest
-        wyśrodkowana razem, podpis mniejszy i przygaszony pod etykietą."""
+        za długa jest skracana z „…”."""
         app = self.app
         font = app.font(px)
-        if item.note:
-            note_px = max(8, round(px * NOTE_SCALE))
-            gap = 3
-            self.canvas.create_text(cx, cy + (px + gap) / 2, text=item.note, font=app.font(note_px),
-                                    fill=THEME["word_dim"], tags=tag)
-            cy -= (note_px + gap) / 2
         whole = item.dim_prefix + item.label
         if app.measure(whole, px) > max_w:
             self.canvas.create_text(cx, cy, text=app.fit_label(whole, px, max_w), font=font,
@@ -389,7 +379,6 @@ class AIDasher:
         self.root = root
         root.title("AI Dasher")
         self.worker = UIWorker(backend)
-        self.metrics = SessionMetrics(time.perf_counter())
         self.speed_scale = SENSITIVITY_STEP * SENSITIVITY_DEFAULT
 
         # Stan tekstu i drzewa. `version` rośnie z każdą zmianą tekstu; wynik dla innej
@@ -510,8 +499,6 @@ class AIDasher:
             token_ids=tuple(self.prefix_ids) if self.prefix_ids is not None else None,
             root=self.tree_root, need_tree=need_tree, need_words=need_words,
         ))
-        if self.typed_text:  # pusty tekst nic nie liczy (a pierwsze żądanie czeka na rozgrzewkę)
-            self.metrics.request_sent(self.version, time.perf_counter())
 
     def text_changed(self) -> None:
         """Tekst się zmienił: nowa wersja (stare wyniki przepadają), przerysowanie panelu
@@ -549,7 +536,6 @@ class AIDasher:
         """Wejście w boks: poddrzewo staje się drzewem, a boksy zostają tam, gdzie były."""
         segment = Segment(insert_text(self.typed_text, box.node.text), SOURCE_TOKEN)
         self.history.push(self.snapshot(segment, box.low, box.high))
-        self.metrics.inserted(segment, now)
         self.ghosts.clear()
         self.view.low, self.view.high = reroot_view(self.view.low, self.view.high, box)
         self.born = rebase_born(self.born, box.node.key)
@@ -566,7 +552,6 @@ class AIDasher:
         wraca na całe pasmo."""
         segment = Segment(item.insert, source)
         self.history.push(self.snapshot(segment))
-        self.metrics.inserted(segment, now)
         self.ghosts.clear()
         self.born = {}
         self.set_tree(EMPTY_ROOT, now)
@@ -583,7 +568,6 @@ class AIDasher:
         entry = self.history.undo()
         if entry is None:
             return
-        self.metrics.removed(entry.segment, now)
         self.ghosts.add(entry.segment.text, now)
         self.prefix_ids = list(entry.token_ids) if entry.token_ids is not None else None
         self.suggestions, self.words_ready = entry.suggestions, entry.words_ready
@@ -840,13 +824,10 @@ class AIDasher:
         start = time.perf_counter()
         dt = start - self.frame_t
         self.frame_t = start
-        self.metrics.frames += 1
         for msg in self.worker.poll(self.version):
             if isinstance(msg, TreeReady):
-                self.metrics.result_received(TREE, msg.version, start)
                 self.apply_tree(msg, start)
             elif isinstance(msg, WordsReady):
-                self.metrics.result_received(WORDS, msg.version, start)
                 self.apply_words(msg)
         self.word_bar.step(start)
         self.letter_bar.step(start)
@@ -897,4 +878,3 @@ if __name__ == "__main__":
         app.root.mainloop()
     finally:
         app.worker.close()
-        print(app.metrics.report(app.history.segments, time.perf_counter()), flush=True)

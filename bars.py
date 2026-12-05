@@ -6,7 +6,6 @@ pod kursorem, gdy sugestii jest mniej niż slotów.
 
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
 from typing import Sequence
@@ -24,7 +23,6 @@ class BarItem:
     label: str       # jasna część etykiety
     insert: str      # co trafia do tekstu
     dim_prefix: str = ""  # przygaszona część (już wpisany początek słowa)
-    note: str = ""        # mały podpis pod etykietą (P podpowiedzi według modelu)
 
 
 def letter_items() -> list[BarItem]:
@@ -39,8 +37,8 @@ def word_items(typed: str, suggestions: Sequence, version: int) -> list[BarItem]
     jak boks z pasma (`insert_text`: wiodąca spacja nie dubluje wpisanej).
 
     Gdy podpowiedź ciągnie bieżące słowo, etykieta zaczyna się od jego przygaszonego, już
-    wpisanego początku. Pod etykietą P podpowiedzi. Klucz zawiera wersję tekstu: ta sama
-    podpowiedź policzona dla innego tekstu to inna treść.
+    wpisanego początku. Klucz zawiera wersję tekstu: ta sama podpowiedź policzona dla innego
+    tekstu to inna treść.
     """
     m = re.search(r"\w+$", typed)
     typed_word = m.group() if m else ""
@@ -52,19 +50,8 @@ def word_items(typed: str, suggestions: Sequence, version: int) -> list[BarItem]
             label=s.text if continues else s.text.lstrip(),
             insert=insert_text(typed, s.text),
             dim_prefix=typed_word if continues else "",
-            note=format_prob(s.logprob),
         ))
     return items
-
-
-def format_prob(logprob: float) -> str:
-    """Prawdopodobieństwo jako procent z dwiema cyframi znaczącymi: „23 %”, „4,2 %”, „0,37 %”."""
-    pct = 100.0 * math.exp(logprob)
-    if pct >= 99.5:
-        return "100 %"
-    if pct < 0.01:
-        return "<0,01 %"
-    return f"{pct:.2g} %".replace(".", ",")
 
 
 def item_span(index: int, n_slots: int, width: float) -> tuple[float, float]:
