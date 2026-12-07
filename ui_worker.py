@@ -22,9 +22,19 @@ from token_tree import (
 
 logger = logging.getLogger(__name__)
 
-# Do modelu idzie tylko ogon tekstu; tokeny z pasma przycinamy do BOS + ogon.
-MAX_PREFIX_CHARS = 1000
-MAX_PREFIX_TOKENS = 1024
+# Kontekst modelu: BOS + 249 ostatnich tokenów tekstu. Wartość z testu długości kontekstu:
+# powyżej 250 tokenów trafność już nie rośnie, a czas obliczeń rośnie wielokrotnie.
+CONTEXT_TOKENS = 250
+# Wstępne cięcie tekstu przed tokenizacją, tylko optymalizacja: zapas ~8 znaków na token,
+# więc o długości kontekstu decyduje `CONTEXT_TOKENS`, nie liczba znaków.
+PREFIX_CHARS = 8 * CONTEXT_TOKENS
+
+
+def trim_context(ids: list[int]) -> list[int]:
+    """Kontekst modelu: BOS + ostatnie `CONTEXT_TOKENS - 1` tokenów (krótszy bez zmian)."""
+    if len(ids) <= CONTEXT_TOKENS:
+        return ids
+    return ids[:1] + ids[-(CONTEXT_TOKENS - 1):]
 
 
 @dataclass(frozen=True)
@@ -123,12 +133,12 @@ class UIWorker:
     def _process(self, req: Request) -> None:
         """Policz etapy drzewa i podpowiedzi paska dla żądania, publikując każdy etap osobno."""
         backend = self._backend
+        # Obie ścieżki kończą z tym samym limitem: tokeny z pasma i tokenizacja tekstu.
         if req.token_ids is not None:
             ids = list(req.token_ids)
-            if len(ids) > MAX_PREFIX_TOKENS:
-                ids = ids[:1] + ids[-(MAX_PREFIX_TOKENS - 1):]  # BOS + ogon
         else:
-            ids = backend.prefix_ids(req.text[-MAX_PREFIX_CHARS:])
+            ids = backend.prefix_ids(req.text[-PREFIX_CHARS:])
+        ids = trim_context(ids)
         after_whitespace = not req.text or req.text[-1].isspace()
         abort = lambda: self._superseded(req)
 

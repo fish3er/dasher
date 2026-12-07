@@ -6,7 +6,9 @@ kopię prefiksu (`llama_memory_seq_cp`) i własne tokeny, a wszystkie ogony krok
 backendu.
 
 Pasek podpowiedzi to beam na `BAR_TOKENS` tokenów do przodu, liczony od tokenów kontekstu (na
-granicy tokenu), wariant w5_k5_p1 z evalu `beam_tokens` (2026-11-20): istotnie lepszy od greedy.
+granicy tokenu), wariant w5_k5_p1: każda ścieżka rozwija `BAR_TOP_K` tokenów, do kolejnego kroku
+przechodzi `BAR_WIDTH` ścieżek o najwyższej sumie log P, bez top-p. Na końcu ścieżki o tym samym
+tekście są łączone (suma P), na pasek trafia najwyżej `N_SUGGESTIONS`.
 """
 
 from __future__ import annotations
@@ -67,34 +69,20 @@ def beam_paths(
     should_abort: Callable[[], bool] | None = None,
 ) -> list[PathLP]:
     """Beam po całej ścieżce: wynik = SUMA log-probów (pełne P sekwencji, bez normalizacji
-    długością). Co krok każda ścieżka rozwija tokeny ze `step`, zostaje `width` najlepszych.
-    Ścieżka greedy (najlepszy token na każdym kroku) idzie osobnym torem i zawsze trafia do
-    kandydatów, więc najlepszy kandydat ma P ≥ P(greedy). Ścieżka bez dozwolonego rozwinięcia
-    odpada (greedy zostaje wtedy krótsza). Przerwane: [].
+    długością). Co krok każda ścieżka rozwija tokeny ze `step` (najwyżej `BAR_TOP_K`), a do
+    następnego kroku przechodzi `width` ścieżek o najwyższej sumie. Ścieżka bez dozwolonego
+    rozwinięcia odpada. Wynik malejąco po sumie log P, najwyżej `width` ścieżek. Przerwane: [].
     """
     beams: list[PathLP] = [((), 0.0)]
-    greedy: PathLP = ((), 0.0)
-    greedy_alive = True
     for d in range(depth):
         if should_abort is not None and should_abort():
             return []
-        lanes = [toks for toks, _lp in beams]
-        if greedy_alive and greedy[0] not in lanes:
-            lanes.append(greedy[0])
-        tops = dict(zip(lanes, step(lanes, d)))
-        if greedy_alive:
-            top = tops[greedy[0]]
-            if top:
-                tok, lp = top[0]
-                greedy = (greedy[0] + (tok,), greedy[1] + lp)
-            else:
-                greedy_alive = False
-        cands = [(toks + (tok,), lp + tok_lp) for toks, lp in beams for tok, tok_lp in tops[toks]]
+        tops = step([toks for toks, _lp in beams], d)
+        cands = [(toks + (tok,), lp + tok_lp)
+                 for (toks, lp), top in zip(beams, tops) for tok, tok_lp in top]
         beams = sorted(cands, key=lambda p: (-p[1], p[0]))[:width]
         if not beams:
             break
-    if greedy[0] and greedy[0] not in {toks for toks, _lp in beams}:
-        beams.append(greedy)
     return beams
 
 
