@@ -1,4 +1,2 @@
-# Wersje sprawdzone z aplikacją (Python 3.14). llama-cpp-python budować z Vulkanem, zob. README.
-# beam_search.py wymaga API llama_memory_* i pola kv_unified w parametrach kontekstu: ma je 0.3.28.
-llama-cpp-python>=0.3.28
-numpy>=2.4.6
+llama-cpp-python>=0.3.0
+numpy

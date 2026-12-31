@@ -386,8 +386,8 @@ class AIDasher:
         self.version = 0
         self.history = History()
         self.typed_text = ""
-        # Kontekst modelu, do którego dopisują się tokeny korzenia drzewa: BOS + ogon tekstu
-        # (UIWorker przycina do `CONTEXT_TOKENS`). None = tekst z paska, tokenizacja od nowa.
+        # Kontekst modelu, do którego dopisują się tokeny korzenia drzewa: tokeny całego tekstu.
+        # None = tekst z paska, tokenizacja od nowa.
         self.prefix_ids: list[int] | None = None
         self.tree_root = EMPTY_ROOT
         self.tree_done = False
